@@ -18,7 +18,7 @@ class Shutdown(unittest.TestCase):
         event.is_set.return_value=True
         with (patch.object(reader,'make_server',return_value=server),
               patch.object(reader.subprocess,'Popen',return_value=browser),
-              patch.object(reader,'last',0 if stale else reader.time.monotonic()),
+              patch.object(reader,'last',reader.time.monotonic() - (101 if stale else 0)),
               patch.object(reader,'closed',event),
               patch.object(reader.time,'sleep')):
             result=reader.main()
