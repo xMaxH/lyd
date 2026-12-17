@@ -1,0 +1,37 @@
+name: Test desktop launchers
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Build and exercise first launch and offline relaunch
+        env:
+          CGO_ENABLED: '0'
+        shell: bash
+        run: |
+          go build -trimpath -ldflags="-s -w" -o Lyd.exe launcher.go
+          ./Lyd.exe --self-test
+          ./Lyd.exe --self-test
+      - name: Run unit tests on Linux
+        if: runner.os == 'Linux'
+        run: ~/.local/share/lyd-reader/app/.runtime/bin/python -m unittest tests.test_shutdown tests.test_accelerator
+      - name: Run unit tests on Windows
+        if: runner.os == 'Windows'
+        run: '& "$env:LOCALAPPDATA\Lyd\app\.runtime\Scripts\python.exe" -m unittest tests.test_shutdown tests.test_accelerator'

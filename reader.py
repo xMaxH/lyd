@@ -1,0 +1,165 @@
+import hashlib
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import documents
+import platform_app
+from speech import render
+
+ROOT = Path(__file__).resolve().parent
+os.chdir(ROOT)
+TOKEN = secrets.token_urlsafe(24)
+MAX = 160 * 1024**2
+last = time.monotonic()
+closed = threading.Event()
+pdf = None
+ocr_lock = threading.Lock()
+
+
+class Reader(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, data, mime='application/json', code=200):
+        if not isinstance(data, bytes):
+            data=json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header('Content-Type',mime)
+        self.send_header('Content-Length',str(len(data)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.headers.get('Host') != self.server.host:
+            return self.send_error(403)
+        files={'/'+TOKEN:('index.html','text/html; charset=utf-8'),'/ui.js':('ui.js','text/javascript'),'/style.css':('style.css','text/css'),'/icon.svg':('icon.svg','image/svg+xml')}
+        files.update({'/'+p.as_posix():(p,'audio/wav') for p in Path('samples').glob('*.wav')})
+        if self.path not in files:
+            return self.send_error(404)
+        if self.path=='/'+TOKEN:
+            closed.clear()
+        name,mime=files[self.path]
+        content=Path(name).read_bytes()
+        if name=='index.html' and Path('voices/en_US-lessac-medium.onnx').exists():
+            content=content.replace(b'<!-- extra voices -->',b'<optgroup label="English"><option value="lessac">English - Lessac</option><option value="ryan">English - Ryan</option></optgroup>')
+        self.send(content,mime)
+
+    def do_POST(self):
+        global last,pdf
+        if (self.headers.get('Host') != self.server.host or self.headers.get('X-Lyd') != TOKEN
+            or self.headers.get('Origin') != 'http://'+self.server.host):
+            return self.send_error(403)
+        last=time.monotonic()
+        try:
+            size=int(self.headers.get('Content-Length',0))
+            if not 0 <= size <= MAX:
+                raise ValueError('Choose a file under 160 MB.')
+            data=self.rfile.read(size)
+            route=self.path[1:]
+            if route=='close':
+                closed.set()
+                return self.send({})
+            if route=='ping':
+                closed.clear()
+                return self.send({})
+            if route=='device':
+                from speech import device_info
+                return self.send(device_info(**json.loads(data)))
+            if route=='speech':
+                return self.send(render(**json.loads(data)))
+            if route=='ocr':
+                key,page=json.loads(data)
+                current=pdf
+                if not current or current[0]!=key:
+                    raise ValueError('Reopen the PDF to scan this page.')
+                with ocr_lock:
+                    return self.send(documents.ocr(current[1],int(page)))
+            if route=='initial':
+                if not self.server.initial:
+                    return self.send(None)
+                file=self.server.initial
+                if file.stat().st_size>MAX:
+                    raise ValueError('Choose a file under 160 MB.')
+                route=file.suffix.lower()[1:]
+                data=file.read_bytes()
+                name=file.name
+            else:
+                name=''
+            sections=documents.read(route,data)
+            if not sections:
+                raise ValueError('No readable text found.')
+            key=hashlib.sha256(data).hexdigest()
+            pdf=(key,data) if route=='pdf' else None
+            return self.send(dict(key=key,sections=sections,name=name,kind=route))
+        except (BrokenPipeError,ConnectionResetError):
+            pass
+        except ValueError as exc:
+            self.send(str(exc),code=400)
+        except Exception as exc:
+            print(type(exc).__name__,file=sys.stderr)
+            self.send('Could not process this file or passage. Try another one.',code=422)
+
+
+def make_server(initial=None):
+    try:
+        server=ThreadingHTTPServer(('127.0.0.1',48623),Reader)
+    except OSError:
+        server=ThreadingHTTPServer(('127.0.0.1',0),Reader)
+    server.initial=initial
+    server.host='127.0.0.1:'+str(server.server_port)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    return server
+
+
+def start(initial=None):
+    return 'http://'+make_server(initial).host+'/'+TOKEN
+
+
+def wait_for_window(browser):
+    # A successful early exit can mean another Chromium process accepted
+    # this window. In that case the page, not the launcher, owns the session.
+    while True:
+        status = browser.poll()
+        if status is not None and (status != 0 or time.monotonic()-last >= 100):
+            return
+        if closed.wait(1):
+            # Reloading also sends pagehide. Give the replacement page time
+            # to cancel this close before releasing the localhost port.
+            time.sleep(1)
+            if closed.is_set():
+                return
+
+
+def main(initial=None):
+    server = make_server(initial)
+    url = 'http://'+server.host+'/'+TOKEN
+    try:
+        browser = subprocess.Popen([
+            platform_app.browser_path(), '--app='+url, '--class=Lyd', '--disable-background-networking',
+            '--disable-sync', '--disable-background-mode', '--no-first-run',
+            '--no-default-browser-check',
+            '--user-data-dir='+str(platform_app.profile()),
+        ])
+        wait_for_window(browser)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    # A second window may still be using the same profile. Allow Chromium
+    # to finish on its own before the service that started it exits.
+    status = browser.wait()
+    return status if status >= 0 else 128 - status
+
+
+if __name__=='__main__':
+    sys.exit(main(Path(sys.argv[1]) if len(sys.argv)>1 else None))

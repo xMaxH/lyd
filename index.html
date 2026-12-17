@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lyd</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<header>
+  <img src="/icon.svg" width="34" alt=""><strong>Lyd</strong>
+  <span id="title">Reading room</span>
+  <button id="compare">Voices</button>
+  <button id="paste">Paste text</button>
+  <button id="open" class="primary"><svg viewBox="0 0 24 24"><path d="M3 19V5h7l2 3h9v11H3Z"/></svg>Open file</button>
+  <input hidden type="file" id="file" accept=".pdf,.epub,.txt">
+</header>
+<section id="bar">
+  <select id="sections" aria-label="Go to page or section"></select>
+  <span id="count"></span>
+  <button hidden id="scan" title="Recognize text from the page image">OCR</button>
+  <button id="minus" title="Smaller text">A−</button><button id="plus" title="Larger text">A+</button>
+  <button id="processor" aria-label="Speech settings" title="Speech settings"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></svg><span id="deviceTag">Auto</span></button>
+  <button id="theme" title="Switch light or dark mode"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+</section>
+<main><article id="text"></article></main>
+<footer>
+  <div id="progress"><span id="percent"></span><input type="range" min="0" max="1" value="0" id="seek" aria-label="Reading position"><span id="remaining"></span></div>
+  <div id="player">
+    <select id="voice" title="Choose language and voice" aria-label="Language and voice">
+      <optgroup label="Kokoro · English">
+        <option value="kokoro:af_heart">US · Heart</option>
+        <option value="kokoro:am_michael">US · Michael</option>
+        <option value="kokoro:bf_emma">UK · Emma</option>
+        <option value="kokoro:bm_george">UK · George</option>
+        <option value="kokoro:af_bella">US · Bella</option>
+        <option value="kokoro:am_fenrir">US · Fenrir</option>
+      </optgroup>
+      <!-- extra voices -->
+      <optgroup label="Norsk"><option value="vox">Norsk · Vox</option><option value="talesyntese">Norsk · Talesyntese</option></optgroup>
+    </select>
+    <div class="controls">
+      <button id="prev" title="Previous sentence (←)"><svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 8 12l11 7Z"/></svg></button>
+      <button id="play" class="primary" title="Play or pause (Space)"><svg viewBox="0 0 24 24"><path id="glyph" d="M6 4v16l14-8Z"/></svg></button>
+      <button id="next" title="Next sentence (→)"><svg viewBox="0 0 24 24"><path d="M19 5v14M5 5l11 7-11 7Z"/></svg></button>
+    </div>
+    <div class="speed"><button id="slower" title="Slow down (↓)">−</button><button id="rate" title="Reset to normal speed"></button><button id="faster" title="Speed up (↑)">+</button></div>
+  </div>
+</footer>
+<dialog id="devices">
+  <h2>Speech settings</h2>
+  <label for="device">Generate speech using</label>
+  <select id="device">
+    <option value="auto">Auto · Prefer GPU</option>
+    <option value="gpu">GPU · NVIDIA CUDA</option>
+    <option value="cpu">CPU only</option>
+  </select>
+  <p id="deviceStatus" role="status"></p>
+  <p>Auto uses a compatible NVIDIA GPU when available. Both GPU modes switch to CPU if needed. The speed buttons change the reading pace.</p>
+  <div><button id="done" class="primary">Done</button></div>
+</dialog>
+<dialog id="previews">
+  <h2>Compare voices</h2>
+  <p>Listen at normal speed, then select a voice to read with.</p>
+  <div id="clips"></div>
+  <div><button id="dismiss">Close</button></div>
+</dialog>
+<dialog id="editor">
+  <h2>Read from text</h2>
+  <textarea placeholder="Paste or type text here…" rows="10"></textarea>
+  <div><button id="cancel">Cancel</button><button class="primary" id="load">Load text</button></div>
+</dialog>
+<div id="status" role="status" hidden></div>
+<script src="/ui.js"></script>
+</html>

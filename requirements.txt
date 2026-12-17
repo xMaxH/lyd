@@ -1,0 +1,14 @@
+beautifulsoup4==4.15.0
+defusedxml==0.7.1
+flatbuffers==26.12.11
+ml-dtypes==0.7.0
+numpy==2.5.5
+onnx==1.23.2
+onnxruntime==1.32.0
+packaging==26.4
+pathvalidate==3.3.1
+piper-tts==1.9.2
+protobuf==7.37.0
+soupsieve==4.1.5
+typing-extensions==4.16.0
+pypdfium2==5.15.2
