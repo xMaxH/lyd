@@ -3,13 +3,33 @@ import json
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import documents
 import reader
 import setup_assets
 
 
 class Security(unittest.TestCase):
+    def test_initial_file_limits(self):
+        file=Mock(suffix='.txt')
+        file.stat.return_value.st_size=12_000_001
+        with self.assertRaises(ValueError):
+            reader.read_initial(file)
+        file.open.assert_not_called()
+        file.stat.return_value.st_size=1
+        stream=file.open.return_value=io.BytesIO(b'a'*12_000_001)
+        with self.assertRaises(ValueError):
+            reader.read_initial(file)
+        self.assertTrue(stream.closed)
+
+    def test_initial_file_type(self):
+        for suffix,regular in [('.pdf',False),('.exe',True)]:
+            file=Mock(suffix=suffix)
+            file.is_file.return_value=regular
+            with self.assertRaises(ValueError):
+                reader.read_initial(file)
+            file.open.assert_not_called()
+
     def test_repeated_chapter(self):
         buf=io.BytesIO()
         with zipfile.ZipFile(buf,'w') as z:

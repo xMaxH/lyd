@@ -1,6 +1,6 @@
 # Lyd
 
-Read along with **Norwegian and English voices**. Open a PDF, EPUB or TXT file, or paste text. Lyd highlights each word as it speaks, scrolls with you and remembers where you left off.
+Read along with **Norwegian and English voices**. Open a PDF, EPUB or TXT file, or paste text. Lyd highlights the current passage, scrolls with you and remembers where you left off.
 
 ## Download
 
@@ -29,13 +29,21 @@ The launchers are unsigned. [Release notes and SHA-256 checksums](https://github
 | A− / A+ | Change text size |
 | Click the speed | Reset to 1× |
 
-Use the page or chapter selector to jump through a book. The time estimate and progress slider refer to the current section. Reopen a file to resume. The initial language guess can be changed from the bottom-left voice menu.
+Use the page or chapter selector to jump through a book. The player shows time left and total reading time for the entire document at the selected speed. Times marked **≈** are estimates that improve as Lyd measures the voice and recognizes scanned pages. The slider and percentage track your position within the current page or section. Reopen a file to resume. The initial language guess can be changed from the bottom-left voice menu.
+
+### Reading PDFs
+
+Lyd shows the original PDF pages, including pictures and typography. Click a printed word to start reading there. Green shading marks the current passage. Leave **Follow** on to scroll with the voice or turn it off to browse independently.
+
+Choose **Continuous**, **Single page** or **Two pages** in the toolbar. Click the zoom field between **−** and **+**, type a percentage from 10 to 800 (for example, **112.5%**) and press **Enter**. Press **Esc** to cancel. The arrow opens the presets, including **Fit width** and **Fit page**. Lyd remembers your settings.
+
+On scanned pages, Lyd uses local **Tesseract OCR** if installed and available on PATH. Use **OCR** to retry recognition on the current page.
 
 ## Documents and privacy
 
 Speech and document processing run on your computer. A local server on the loopback interface connects the reader to a separate Chromium browser profile. Lyd stores preferences and reading positions locally. It downloads tools and models during setup and does not send your documents to a speech service.
 
-PDF text is reflowed. Complex columns, equations and scanned pages can produce mistakes. Image-only pages require **Tesseract OCR** installed and available on PATH. If needed, use **OCR** to retry a page. Use DRM-free EPUBs and unencrypted PDFs. PDF and EPUB files are limited to 160 MiB, TXT to 12 MB. PDFs are limited to 5,000 pages. Extraction also limits chapter sizes and total text.
+Complex columns, equations and scanned pages can produce mistakes in reading order or highlighting. Use DRM-free EPUBs and unencrypted PDFs. PDF and EPUB files are limited to 160 MiB, TXT to 12 MB. PDFs are limited to 5,000 pages. Extraction also limits chapter sizes and total text.
 
 ## Acceleration
 

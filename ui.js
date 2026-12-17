@@ -34,14 +34,15 @@ device.onchange=()=>{
 }
 
 const sample = [
-  ['English', 'Welcome to Lyd. Press play to listen, and follow the highlighted words as you read.\n\nOpen a PDF, EPUB or TXT file, or drop it anywhere in this window. You can also paste a passage from your clipboard.\n\nClick a word to start there. Use the up and down arrows to adjust the speed, and the left and right arrows to skip between sentences. Press the space bar to pause.'],
-  ['Norsk', 'Velkommen til Lyd. Trykk på avspillingsknappen og følg de markerte ordene mens du leser.\n\nÅpne en bok eller et dokument, eller lim inn en tekst fra utklippstavlen.\n\nKlikk på et ord for å starte der. Bruk piltastene opp og ned for å endre hastigheten. Trykk på mellomromstasten for å ta en pause.']
+  ['English', 'Welcome to Lyd. Press play to listen, and follow the highlighted passage as you read.\n\nOpen a PDF, EPUB or TXT file, or drop it anywhere in this window. You can also paste a passage from your clipboard.\n\nClick a word to start there. Use the up and down arrows to adjust the speed, and the left and right arrows to skip between sentences. Press the space bar to pause.'],
+  ['Norsk', 'Velkommen til Lyd. Trykk på avspillingsknappen og følg den markerte teksten mens du leser.\n\nÅpne en bok eller et dokument, eller lim inn en tekst fra utklippstavlen.\n\nKlikk på et ord for å starte der. Bruk piltastene opp og ned for å endre hastigheten. Trykk på mellomromstasten for å ta en pause.']
 ]
 for(const [i,code] of 'KNN KSV MMN KON MNN MSV MON MNV KMN KNV'.split(' ').entries())
   $('optgroup:last-child').append(new Option('Norsk · '+code,'nvcc:'+i))
 
-async function api(route,body='') {
-  const r=await fetch('/'+route,{method:'POST',headers:{'X-Lyd':sessionKey},body})
+async function api(route,body='',signal) {
+  const r=await fetch('/'+route,{method:'POST',headers:{'X-Lyd':sessionKey},body,signal})
+  if(r.ok && route==='pdf-image') return r.blob()
   const result=await r.json()
   if(!r.ok) throw Error(result)
   return result
@@ -56,7 +57,7 @@ function notice(message='',sticky=false){
 window.addEventListener('pagehide',()=>fetch('/close',{method:'POST',keepalive:true,headers:{'X-Lyd':sessionKey}}))
 setInterval(()=>api('ping').catch(()=>notice('Lyd stopped. Reopen the app to continue.',true)),15000)
 
-let finished=false, doc, page=0, lines=[], line=0, word=0, playing=false, audio=null, epoch=0, request=0
+let finished=false, doc, readingTime, page=0, lines=[], line=0, word=0, playing=false, audio=null, epoch=0, request=0
 let size=Number(settings.size)||25, speed=Number(settings.speed)||1.2
 const cache=new Map()
 const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n))
@@ -65,13 +66,23 @@ function speedTo(n){
   settings.speed=speed
   $('#rate').textContent=speed.toFixed(1)+'×'
   if(audio) audio.playbackRate=speed
-  progress()
+  if(readingTime) updateRemaining()
 }
 function font(n){
   size=clamp(n,16,44)
   settings.size=size
   text.style.setProperty('--size',size+'px')
 }
+const readingWidth=$('#readingWidth')
+function setReadingWidth(value){
+  const width=clamp(Number(value)||760,360,1800)
+  readingWidth.value=width
+  settings.readingWidth=width
+  $('#widthValue').textContent=width+' px'
+  document.documentElement.style.setProperty('--reading-width',width+'px')
+}
+readingWidth.oninput=()=>setReadingWidth(readingWidth.value)
+setReadingWidth(settings.readingWidth)
 font(size)
 speedTo(speed)
 document.documentElement.classList.toggle('light',settings.light==='true')
@@ -109,18 +120,34 @@ function progress(){
   const total=+seek.max+1, index=lines[line].start+word
   seek.value=index
   $('#percent').textContent=Math.floor(100*index/total)+'%'
-  $('#remaining').textContent=Math.ceil((total-index)/165/speed)+' min left'
+  updateRemaining()
 }
+function updateRemaining(){
+  if(!readingTime || readingTime.index!==page) return
+  const time=readingTime.estimate(voice.value,lines[line]?.start || 0,lines.length?word:0,audio?.currentTime,speed)
+  const remaining=$('#remaining'),duration=$('#duration')
+  if(time.totalApprox && time.total===0){
+    remaining.textContent='Estimating…'
+    duration.textContent=''
+    return
+  }
+  const left=finished?'Finished':ReadingTime.format(time.left,time.leftApprox)+' left'
+  const total=ReadingTime.format(time.total,time.totalApprox)+' total'
+  if(remaining.textContent!==left) remaining.textContent=left
+  if(duration.textContent!==total) duration.textContent=total
+}
+const viewer=new PdfViewer()
 function mark(follow=true){
   const row=lines[line]
   if(!row) return
+  progress()
+  save()
+  if(doc.kind==='pdf') return viewer.mark(row,word,follow)
   text.querySelector('.active')?.classList.remove('active')
   text.querySelector('.current')?.classList.remove('current')
   row.el.classList.add('active')
   const el=row.el.children[word]
   el.classList.add('current')
-  progress()
-  save()
   if(!follow) return
   const y=el.getBoundingClientRect().top-main.getBoundingClientRect().top
   if(y<12 || y>main.clientHeight*.63)
@@ -142,41 +169,46 @@ function stop(){
   }
   notice()
 }
+// Both text and PDF playback must use the exact tokens indexed by the audio marks.
+function* passages(tokens){
+  const parts=new Intl.Segmenter(selectedLanguage()==='no'?'nb':'en',{granularity:'sentence'})
+  let start=0,offset=0
+  for(const {index,segment} of parts.segment(tokens.join(' '))){
+    const end=index+segment.length
+    while(offset<end && start<tokens.length){
+      let i=start
+      const begin=offset
+      while(offset<end && offset-begin<240 && i-start<45 && i<tokens.length){
+        const w=tokens[i++]
+        offset+=w.length+1
+        if(offset-begin>135 && /[,;:]$/.test(w)) break
+      }
+      const words=tokens.slice(start,i)
+      if(/[\p{N}\p{L}]/u.test(words.join(''))) yield {words,start}
+      start=i
+    }
+  }
+}
 function split(body){
   const result=[]
-  const parts=new Intl.Segmenter(selectedLanguage()==='no'?'nb':'en',{granularity:'sentence'})
   let count=0
   for(const paragraph of body.split(/\n+/)){
     const p=document.createElement('p')
-    for(const {segment} of parts.segment(paragraph)){
-      const tokens=segment.trim().match(/\S{1,350}/gu)||[]
-      while(tokens.length){
-        const words=[]
-        let n=0
-        while(tokens.length && n<240 && words.length<45){
-          const w=tokens.shift()
-          n+=w.length+1
-          words.push(w)
-          if(n>135 && /[,;:]$/.test(w)) break
-        }
-        if(!/[\p{N}\p{L}]/u.test(words.join(''))) continue
-        const el=document.createElement('span'),i=result.length
-        words.forEach((w,j)=>{
-          const b=document.createElement('b')
-          b.textContent=w
-          b.onclick=()=>jump(i,j,true)
-          if(j) el.append(' ')
-          el.append(b)
-        })
-        result.push({words,el,start:count})
-        count+=words.length
-        p.append(el,' ')
-      }
+    for(const {words} of passages(paragraph.match(/\S{1,350}/gu)||[])){
+      const el=document.createElement('span'),i=result.length
+      words.forEach((w,j)=>{
+        const b=document.createElement('b')
+        b.textContent=w
+        b.onclick=()=>jump(i,j,true)
+        if(j) el.append(' ')
+        el.append(b)
+      })
+      result.push({words,el,start:count})
+      count+=words.length
+      p.append(el,' ')
     }
     text.append(p)
   }
-  seek.max=Math.max(0,count-1)
-  $('#count').textContent=(doc.kind==='pdf'?'of '+doc.sections.length+' · ':'')+count.toLocaleString()+' words'
   return result
 }
 function paginate(d){
@@ -203,39 +235,48 @@ async function show(i,resume=false,pos={}){
   const id=epoch
   page=i
   sections.value=i
-  $('#scan').hidden=doc.kind!=='pdf'
   lines=[]
   text.replaceChildren()
-  main.scrollTop=0
+  seek.value=0
+  $('#percent').textContent='0%'
+  $('#count').textContent=''
   const section=doc.sections[i]
-  let body=section[1]
-  if(doc.kind==='pdf' && (!body || section.force) && !section.scanned){
-    notice('Scanning page '+(i+1)+' locally…',true)
+  if(doc.kind==='pdf'){
+    playing=resume
+    playIcon()
     try{
-      body=await api('ocr',JSON.stringify([doc.key,i+1]))
+      const rows=await viewer.select(i,pos)
       if(id!==epoch) return
-      if(!body && section[1]) body=section[1]
-      section[1]=body
-      section.scanned=true
-      section.force=false
-      if(body && !state().voice) choose(language(body))
-      notice()
-    }catch(e){ if(id===epoch) notice(e.message); return }
+      lines=rows
+      resume=playing
+    }catch(e){
+      if(id===epoch){ stop(); notice(e.message) }
+      return
+    }
+  }else{
+    main.scrollTo(0,0)
+    if(!doc.key) choose(i?'no':'en')
+    const heading=document.createElement('h1')
+    heading.textContent=doc.key?section[0]:(i?'Les og lytt':'Read along')
+    if(!doc.key || doc.kind!=='epub') text.append(heading)
+    lines=split(section[1])
   }
-  if(!doc.key) choose(i?'no':'en')
-  const heading=document.createElement('h1')
-  heading.textContent=doc.key?section[0]:(i?'Les og lytt':'Read along')
-  if(!doc.key || doc.kind!=='epub') text.append(heading)
   refreshDevice()
-  lines=split(body)
+  const count=lines.reduce((n,row)=>n+row.words.length,0)
+  readingTime.select(i,count,doc.kind==='pdf' && viewer.active.scanned)
+  seek.max=Math.max(0,count-1)
+  $('#count').textContent=(doc.kind==='pdf'?'of '+doc.sections.length+' · ':'')+count.toLocaleString()+' words'
   if(!lines.length){
-    if(i+1<doc.sections.length && (resume || !i)) return setTimeout(()=>{if(epoch===id) show(i+1,resume)},50)
-    text.append('No readable text on this page.')
+    updateRemaining()
+    if(i+1<doc.sections.length && resume) return setTimeout(()=>{if(epoch===id) show(i+1,resume)},50)
+    playing=false
+    playIcon()
+    notice('No readable text on this page.')
     return
   }
   line=clamp(pos.line||0,0,lines.length-1)
   word=clamp(pos.word||0,0,lines[line].words.length-1)
-  mark()
+  mark(!pos.keepView)
   if(resume) play()
   else if(doc.key){
     // Prepare the first passage while the reader reviews the page.
@@ -249,6 +290,14 @@ function install(d,name){
   cache.clear()
   doc=d
   paginate(d)
+  readingTime=new ReadingTime(d)
+  $('#remaining').textContent=''
+  $('#duration').textContent=''
+  const scope=d.key && d.sections.length>1 ? (d.kind==='pdf'?'page':'section') : ''
+  $('#percent').dataset.scope=scope?' of '+scope:''
+  seek.title=scope?'Reading position in this '+scope:'Reading position'
+  seek.setAttribute('aria-label',seek.title)
+  viewer.mount(d)
   const pos=state()
   $('#title').textContent=name||d.name||'Reading room'
   sections.replaceChildren(...doc.sections.map(([label],i)=>new Option(label,i)))
@@ -266,14 +315,21 @@ async function openDoc(data,name,kind){
   }catch(e){if(id===request) notice(e.message)}
 }
 function synth(i){
-  const body=JSON.stringify({text:lines[i].words.join(' '),voice:voice.value,device:device.value})
+  const passage=lines[i], voiceId=voice.value
+  const body=JSON.stringify({text:passage.words.join(' '),voice:voiceId,device:device.value})
   if(!cache.has(body)){
     if(cache.size>5) cache.delete(cache.keys().next().value)
     const task=api('speech',body)
     cache.set(body,task)
     task.catch(()=>cache.delete(body))
   }
-  return cache.get(body)
+  return cache.get(body).then(data=>{
+    if(data?.duration>0 && lines[i]===passage){
+      readingTime.record(voiceId,passage,data)
+      updateRemaining()
+    }
+    return data
+  })
 }
 async function play(){
   if(!lines.length) return
@@ -302,7 +358,7 @@ async function play(){
       const w=a.marks.findLastIndex(m=>m<=a.currentTime)
       if(w>=0 && word!==w){ word=w; mark() }
     }
-    a.ontimeupdate=sync
+    a.ontimeupdate=()=>{sync();updateRemaining()}
     await a.play()
     if(id!==epoch) return
     if(lines[line+1]) synth(line+1).catch(()=>{})
@@ -318,6 +374,12 @@ async function play(){
 }
 function toggle(){
   if(finished) return show(doc.key?0:page,true)
+  if(doc.kind==='pdf' && viewer.loading){
+    playing=!playing
+    return playIcon()
+  }
+  if(!playing && doc.kind==='pdf' && !lines.length && viewer.empty && doc.sections[page+1])
+    return show(page+1,true)
   if(!playing) return play()
   if(!audio) return stop()
   playing=false
@@ -336,23 +398,18 @@ function move(dir,auto=false){
   if(!lines.length){ if(doc?.sections[page+dir]) show(page+dir); return }
   if(lines[line+dir]) return jump(line+dir,0,playing)
   if(doc.key && doc.sections[page+dir])
-    return show(page+dir,playing,dir<0?{line:Number.MAX_SAFE_INTEGER}:{})
+    return show(page+dir,playing,dir<0?{line:Number.MAX_SAFE_INTEGER}:{auto})
   if(dir<0) return jump(0,0,playing)
   if(auto){
     stop()
     seek.value=seek.max
     $('#percent').textContent='100%'
-    $('#remaining').textContent='Finished'
     if(doc.key) settings.removeItem('doc:'+doc.key)
     finished=true
+    updateRemaining()
   }
 }
-$('#scan').onclick=()=>{
-  const section=doc.sections[page]
-  section.force=true
-  section.scanned=false
-  show(page,playing)
-}
+$('#scan').onclick=()=>show(page,playing,{scan:true,keepView:true})
 $('#play').onclick=toggle
 $('#next').onclick=()=>move(1)
 $('#prev').onclick=()=>move(-1)
@@ -390,13 +447,14 @@ $('#load').onclick=()=>{
   $('textarea').value=''
 }
 window.onpaste=e=>{
+  if(e.target.id==='pdfZoomInput') return
   if(!devices.open && !previews.open && !editor.open && e.clipboardData.getData('text/plain')){
     e.preventDefault()
     openDoc(e.clipboardData.getData('text/plain'),'Pasted text','txt')
   }
 }
 window.onkeydown=e=>{
-  if(devices.open || previews.open || editor.open || e.target.tagName==='SELECT' || e.altKey) return
+  if(devices.open || previews.open || editor.open || ['SELECT','INPUT'].includes(e.target.tagName) || e.altKey) return
   if(e.ctrlKey || e.metaKey){
     if(e.key==='o'){e.preventDefault();file.click()}
     return

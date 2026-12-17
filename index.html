@@ -14,16 +14,44 @@
   <input hidden type="file" id="file" accept=".pdf,.epub,.txt">
 </header>
 <section id="bar">
+  <button hidden id="pageBack" aria-label="Previous page" title="Previous page"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
   <select id="sections" aria-label="Go to page or section"></select>
+  <button hidden id="pageForward" aria-label="Next page" title="Next page"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
   <span id="count"></span>
+  <div id="pdfControls" hidden>
+    <select id="pdfLayout" aria-label="PDF layout" title="Page layout">
+      <option value="continuous">Continuous</option>
+      <option value="single">Single page</option>
+      <option value="spread">Two pages</option>
+    </select>
+    <div id="pdfScale">
+      <button id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button>
+      <div id="zoomField">
+        <input id="pdfZoomInput" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"
+          aria-label="PDF zoom percentage" title="Type a percentage from 10 to 800 and press Enter">
+        <select id="pdfZoom" aria-label="PDF zoom presets" title="Zoom presets">
+          <option value="width">Fit width</option>
+          <option value="page">Fit page</option>
+          <option>10%</option><option>25%</option><option>50%</option><option>75%</option>
+          <option>100%</option><option>125%</option><option>150%</option><option>175%</option>
+          <option>200%</option><option>250%</option><option>300%</option><option>400%</option>
+          <option>500%</option><option>600%</option><option>800%</option>
+        </select>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </div>
+      <button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+    </div>
+    <label title="Scroll with the spoken word"><input type="checkbox" id="pdfFollow" checked>Follow</label>
+  </div>
   <button hidden id="scan" title="Recognize text from the page image">OCR</button>
   <button id="minus" title="Smaller text">A−</button><button id="plus" title="Larger text">A+</button>
   <button id="processor" aria-label="Speech settings" title="Speech settings"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></svg><span id="deviceTag">Auto</span></button>
   <button id="theme" title="Switch light or dark mode"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
 </section>
-<main><article id="text"></article></main>
+<label id="widthControl">Reading width <input id="readingWidth" type="range" min="360" max="1800" step="20" value="760"><output for="readingWidth" id="widthValue"></output></label>
+<main><article id="text"></article><div id="pdfViewer" hidden></div></main>
 <footer>
-  <div id="progress"><span id="percent"></span><input type="range" min="0" max="1" value="0" id="seek" aria-label="Reading position"><span id="remaining"></span></div>
+  <div id="progress"><span id="percent"></span><input type="range" min="0" max="1" value="0" id="seek" aria-label="Reading position"><span id="times" title="Time left and total for the whole document at this speed. ≈ means estimated."><span id="remaining"></span><span id="duration"></span></span></div>
   <div id="player">
     <select id="voice" title="Choose language and voice" aria-label="Language and voice">
       <optgroup label="Kokoro · English">
@@ -69,5 +97,7 @@
   <div><button id="cancel">Cancel</button><button class="primary" id="load">Load text</button></div>
 </dialog>
 <div id="status" role="status" hidden></div>
+<script src="/pdf-viewer.js"></script>
+<script src="/reading-time.js"></script>
 <script src="/ui.js"></script>
 </html>

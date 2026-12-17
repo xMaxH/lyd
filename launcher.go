@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-//go:embed reader.py accelerator.py documents.py speech.py english.py setup_assets.py platform_app.py requirements.txt gpu.txt index.html icon.svg style.css ui.js packaging/*.json samples/af_*.wav samples/am_*.wav samples/b*.wav samples/vox.wav samples/talesyntese.wav
+//go:embed reader.py accelerator.py documents.py speech.py english.py setup_assets.py platform_app.py requirements.txt gpu.txt index.html icon.svg style.css ui.js pdf-viewer.js reading-time.js packaging/*.json samples/af_*.wav samples/am_*.wav samples/b*.wav samples/vox.wav samples/talesyntese.wav
 var app embed.FS
 
 type Tool struct{ URL, SHA256 string }

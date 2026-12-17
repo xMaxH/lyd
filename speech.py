@@ -112,4 +112,4 @@ def pack(pcm,rate,starts):
     with wave.open(buf,'wb') as wav:
         wav.setparams((1,2,rate,0,'NONE',''))
         wav.writeframes(pcm)
-    return dict(audio=base64.b64encode(buf.getvalue()).decode(),marks=starts)
+    return dict(audio=base64.b64encode(buf.getvalue()).decode(),marks=starts,duration=len(pcm)/2/rate)

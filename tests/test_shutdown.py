@@ -5,6 +5,10 @@ import reader
 
 
 class Shutdown(unittest.TestCase):
+    def test_server_waits_for_native_workers(self):
+        self.assertFalse(reader.LocalServer.daemon_threads)
+        self.assertTrue(reader.LocalServer.block_on_close)
+
     def run_browser(self, status, page_events, stale=False):
         browser=Mock()
         server=Mock(host='127.0.0.1:48623')

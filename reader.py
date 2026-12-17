@@ -24,7 +24,24 @@ pdf = None
 ocr_lock = threading.Lock()
 
 
+def read_initial(file):
+    kind=file.suffix.lower()[1:]
+    if kind not in ('pdf','epub','txt') or not file.is_file():
+        raise ValueError('Choose a PDF, EPUB or TXT file.')
+    limit=12_000_000 if kind=='txt' else MAX
+    if file.stat().st_size<=limit:
+        with file.open('rb') as stream:
+            data=stream.read(limit+1)
+        if len(data)<=limit:
+            return kind,data
+    raise ValueError('TXT exceeds 12 MB.' if kind=='txt' else 'Choose a file under 160 MB.')
+
+
 class LocalServer(ThreadingHTTPServer):
+    # Wait for in-flight speech and PDF requests before Python unloads native
+    # libraries. A daemon worker can otherwise be inside cuDNN during exit.
+    daemon_threads=False
+
     def __init__(self,*args):
         self.slots=threading.BoundedSemaphore(12)
         self.upload=threading.BoundedSemaphore(1)
@@ -58,16 +75,17 @@ class Reader(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type',mime)
         self.send_header('Content-Length',str(len(data)))
+        self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Cache-Control','no-store')
         self.send_header('Referrer-Policy','no-referrer')
-        self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
         if self.headers.get('Host') != self.server.host:
             return self.send_error(403)
-        files={'/':('index.html','text/html; charset=utf-8'),'/ui.js':('ui.js','text/javascript'),'/style.css':('style.css','text/css'),'/icon.svg':('icon.svg','image/svg+xml')}
+        files={'/':('index.html','text/html; charset=utf-8'),'/ui.js':('ui.js','text/javascript'),'/pdf-viewer.js':('pdf-viewer.js','text/javascript'),'/reading-time.js':('reading-time.js','text/javascript'),'/style.css':('style.css','text/css'),'/icon.svg':('icon.svg','image/svg+xml')}
         files.update({'/'+p.as_posix():(p,'audio/wav') for p in Path('samples').glob('*.wav')})
         if self.path not in files:
             return self.send_error(404)
@@ -83,9 +101,9 @@ class Reader(BaseHTTPRequestHandler):
             or self.headers.get('Origin') != 'http://'+self.server.host):
             return self.send_error(403)
         route=self.path[1:]
-        if route not in ('ping','close','initial','device','speech','ocr','pdf','txt','epub'):
+        if route not in ('ping','close','initial','device','speech','pdf-image','pdf-words','ocr','pdf','txt','epub'):
             return self.send_error(404)
-        heavy=route in ('initial','ocr','pdf','txt','epub')
+        heavy=route in ('initial','pdf','txt','epub')
         if heavy and not self.server.upload.acquire(False):
             return self.send('A document is already loading.',code=429)
         try:
@@ -107,21 +125,22 @@ class Reader(BaseHTTPRequestHandler):
                 return self.send(device_info(**json.loads(data)))
             if route=='speech':
                 return self.send(render(**json.loads(data)))
-            if route=='ocr':
+            if route in ('ocr','pdf-words','pdf-image'):
                 key,page=json.loads(data)
                 current=pdf
                 if not current or current[0]!=key:
-                    raise ValueError('Reopen the PDF to scan this page.')
+                    raise ValueError('Reopen the PDF to load this page.')
+                if route=='pdf-image':
+                    return self.send(documents.pdf_image(current[1],page),'image/png')
+                if route=='pdf-words':
+                    return self.send(documents.pdf_words(current[1],page))
                 with ocr_lock:
-                    return self.send(documents.ocr(current[1],int(page)))
+                    return self.send(documents.ocr_words(current[1],page))
             if route=='initial':
                 if not self.server.initial:
                     return self.send(None)
                 file=self.server.initial
-                if file.stat().st_size>MAX:
-                    raise ValueError('Choose a file under 160 MB.')
-                route=file.suffix.lower()[1:]
-                data=file.read_bytes()
+                route,data=read_initial(file)
                 name=file.name
             else:
                 name=''
