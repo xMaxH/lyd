@@ -18,7 +18,9 @@ def digest(path):
 def download(item):
     name, data = item
     path = Path('voices',name)
-    if path.exists() and (path.is_symlink() or digest(path)==data['sha256']):
+    if path.is_symlink():
+        raise ValueError('Refusing symbolic link for '+name)
+    if path.is_file() and digest(path)==data["sha256"]:
         return
     print('Downloading',name,flush=True)
     for attempt in range(3):

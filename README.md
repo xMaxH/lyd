@@ -35,7 +35,7 @@ Use the page or chapter selector to jump through a book. The time estimate and p
 
 Speech and document processing run on your computer. A local server on the loopback interface connects the reader to a separate Chromium browser profile. Lyd stores preferences and reading positions locally. It downloads tools and models during setup and does not send your documents to a speech service.
 
-PDF text is reflowed. Complex columns, equations and scanned pages can produce mistakes. Image-only pages require **Tesseract OCR** installed and available on PATH. If needed, use **OCR** to retry a page. Use DRM-free EPUBs and unencrypted PDFs. The file limit is 160 MiB.
+PDF text is reflowed. Complex columns, equations and scanned pages can produce mistakes. Image-only pages require **Tesseract OCR** installed and available on PATH. If needed, use **OCR** to retry a page. Use DRM-free EPUBs and unencrypted PDFs. PDF and EPUB files are limited to 160 MiB, TXT to 12 MB. PDFs are limited to 5,000 pages. Extraction also limits chapter sizes and total text.
 
 ## Acceleration
 
@@ -45,7 +45,7 @@ Optional GPU setup requires a compatible NVIDIA driver and CUDA 13 libraries. Ru
 
 ## Build from source
 
-Use a recent Go toolchain. Run `go build -o Lyd launcher.go` on Linux or `go build -o Lyd.exe launcher.go` on Windows. Run the result with `--self-test` to install the local runtime and synthesize speech in both languages without opening the UI. The script `packaging/build.sh` builds both release targets on Linux.
+Use Go 1.27.5 or a patched newer version. Run `go build -o Lyd launcher.go` on Linux or `go build -o Lyd.exe launcher.go` on Windows. Run the result with `--self-test` to install the local runtime and synthesize speech in both languages without opening the UI. The script `packaging/build.sh` builds both release targets on Linux.
 
 The launcher keeps app files under `~/.local/share/lyd-reader/app` on Linux or `%LOCALAPPDATA%\Lyd\app` on Windows. The sibling browser directory holds reading preferences and progress. To uninstall, close Lyd, delete the launcher and remove its app directory. Keep the browser directory if you want to retain reading progress.
 

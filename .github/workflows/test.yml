@@ -14,12 +14,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.25.x'
+          go-version: '1.27.5'
           cache: false
       - name: Build and exercise first launch and offline relaunch
         env:
@@ -31,7 +31,7 @@ jobs:
           ./Lyd.exe --self-test
       - name: Run unit tests on Linux
         if: runner.os == 'Linux'
-        run: ~/.local/share/lyd-reader/app/.runtime/bin/python -m unittest tests.test_shutdown tests.test_accelerator
+        run: ~/.local/share/lyd-reader/app/.runtime/bin/python -m unittest tests.test_shutdown tests.test_accelerator tests.test_security
       - name: Run unit tests on Windows
         if: runner.os == 'Windows'
-        run: '& "$env:LOCALAPPDATA\Lyd\app\.runtime\Scripts\python.exe" -m unittest tests.test_shutdown tests.test_accelerator'
+        run: '& "$env:LOCALAPPDATA\Lyd\app\.runtime\Scripts\python.exe" -m unittest tests.test_shutdown tests.test_accelerator tests.test_security'

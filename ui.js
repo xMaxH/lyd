@@ -2,6 +2,11 @@
 const $ = s => document.querySelector(s)
 const text = $('#text'), voice = $('#voice'), main = $('main'), seek = $('#seek')
 const sections = $('#sections'), editor = $('#editor'), file = $('#file')
+const sessionKey=location.hash.slice(1) || sessionStorage.getItem('lyd-session')
+if(location.hash){
+  sessionStorage.setItem('lyd-session',sessionKey)
+  history.replaceState(null,'','/')
+}
 const settings = localStorage
 const devices=$('#devices'), device=$('#device')
 device.value=settings.device || 'auto'
@@ -36,7 +41,7 @@ for(const [i,code] of 'KNN KSV MMN KON MNN MSV MON MNV KMN KNV'.split(' ').entri
   $('optgroup:last-child').append(new Option('Norsk · '+code,'nvcc:'+i))
 
 async function api(route,body='') {
-  const r=await fetch('/'+route,{method:'POST',headers:{'X-Lyd':location.pathname.slice(1)},body})
+  const r=await fetch('/'+route,{method:'POST',headers:{'X-Lyd':sessionKey},body})
   const result=await r.json()
   if(!r.ok) throw Error(result)
   return result
@@ -48,7 +53,7 @@ function notice(message='',sticky=false){
   $('#status').textContent=message
   if(!sticky && message) timer=setTimeout(()=>notice(),4200)
 }
-window.addEventListener('pagehide',()=>fetch('/close',{method:'POST',keepalive:true,headers:{'X-Lyd':location.pathname.slice(1)}}))
+window.addEventListener('pagehide',()=>fetch('/close',{method:'POST',keepalive:true,headers:{'X-Lyd':sessionKey}}))
 setInterval(()=>api('ping').catch(()=>notice('Lyd stopped. Reopen the app to continue.',true)),15000)
 
 let finished=false, doc, page=0, lines=[], line=0, word=0, playing=false, audio=null, epoch=0, request=0

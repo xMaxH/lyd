@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -21,6 +22,30 @@ last = time.monotonic()
 closed = threading.Event()
 pdf = None
 ocr_lock = threading.Lock()
+
+
+class LocalServer(ThreadingHTTPServer):
+    def __init__(self,*args):
+        self.slots=threading.BoundedSemaphore(12)
+        self.upload=threading.BoundedSemaphore(1)
+        super().__init__(*args)
+
+    def process_request(self,request,address):
+        if not self.slots.acquire(False):
+            self.shutdown_request(request)
+            return
+        try:
+            request.settimeout(12)
+            super().process_request(request,address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self,request,address):
+        try:
+            super().process_request_thread(request,address)
+        finally:
+            self.slots.release()
 
 
 class Reader(BaseHTTPRequestHandler):
@@ -42,12 +67,10 @@ class Reader(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get('Host') != self.server.host:
             return self.send_error(403)
-        files={'/'+TOKEN:('index.html','text/html; charset=utf-8'),'/ui.js':('ui.js','text/javascript'),'/style.css':('style.css','text/css'),'/icon.svg':('icon.svg','image/svg+xml')}
+        files={'/':('index.html','text/html; charset=utf-8'),'/ui.js':('ui.js','text/javascript'),'/style.css':('style.css','text/css'),'/icon.svg':('icon.svg','image/svg+xml')}
         files.update({'/'+p.as_posix():(p,'audio/wav') for p in Path('samples').glob('*.wav')})
         if self.path not in files:
             return self.send_error(404)
-        if self.path=='/'+TOKEN:
-            closed.clear()
         name,mime=files[self.path]
         content=Path(name).read_bytes()
         if name=='index.html' and Path('voices/en_US-lessac-medium.onnx').exists():
@@ -59,13 +82,20 @@ class Reader(BaseHTTPRequestHandler):
         if (self.headers.get('Host') != self.server.host or self.headers.get('X-Lyd') != TOKEN
             or self.headers.get('Origin') != 'http://'+self.server.host):
             return self.send_error(403)
-        last=time.monotonic()
+        route=self.path[1:]
+        if route not in ('ping','close','initial','device','speech','ocr','pdf','txt','epub'):
+            return self.send_error(404)
+        heavy=route in ('initial','ocr','pdf','txt','epub')
+        if heavy and not self.server.upload.acquire(False):
+            return self.send('A document is already loading.',code=429)
         try:
+            last=time.monotonic()
             size=int(self.headers.get('Content-Length',0))
-            if not 0 <= size <= MAX:
-                raise ValueError('Choose a file under 160 MB.')
+            if not 0 <= size <= (MAX if route in ('pdf','epub') else 12_000_000 if route=='txt' else 16384):
+                raise ValueError('Request too large. TXT files are limited to 12 MB.')
             data=self.rfile.read(size)
-            route=self.path[1:]
+            if len(data)!=size:
+                raise ValueError('Incomplete upload.')
             if route=='close':
                 closed.set()
                 return self.send({})
@@ -108,13 +138,16 @@ class Reader(BaseHTTPRequestHandler):
         except Exception as exc:
             print(type(exc).__name__,file=sys.stderr)
             self.send('Could not process this file or passage. Try another one.',code=422)
+        finally:
+            if heavy:
+                self.server.upload.release()
 
 
 def make_server(initial=None):
     try:
-        server=ThreadingHTTPServer(('127.0.0.1',48623),Reader)
+        server=LocalServer(('127.0.0.1',48623),Reader)
     except OSError:
-        server=ThreadingHTTPServer(('127.0.0.1',0),Reader)
+        server=LocalServer(('127.0.0.1',0),Reader)
     server.initial=initial
     server.host='127.0.0.1:'+str(server.server_port)
     threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -122,7 +155,7 @@ def make_server(initial=None):
 
 
 def start(initial=None):
-    return 'http://'+make_server(initial).host+'/'+TOKEN
+    return 'http://'+make_server(initial).host+'/#'+TOKEN
 
 
 def wait_for_window(browser):
@@ -142,16 +175,22 @@ def wait_for_window(browser):
 
 def main(initial=None):
     server = make_server(initial)
-    url = 'http://'+server.host+'/'+TOKEN
+    # Only the owner can read the launch file. Chromium's arguments contain
+    # its path, never the credential. Fragments are not sent over HTTP.
+    private = tempfile.TemporaryDirectory(prefix='lyd-')
+    entry = Path(private.name,'open.html')
+    url = 'http://'+server.host+'/#'+TOKEN
+    entry.write_text('<meta name="referrer" content="no-referrer"><script>location.replace('+json.dumps(url)+')</script>', encoding='utf-8')
     try:
         browser = subprocess.Popen([
-            platform_app.browser_path(), '--app='+url, '--class=Lyd', '--disable-background-networking',
+            platform_app.browser_path(), '--app='+entry.as_uri(), '--class=Lyd', '--disable-background-networking',
             '--disable-sync', '--disable-background-mode', '--no-first-run',
             '--no-default-browser-check',
             '--user-data-dir='+str(platform_app.profile()),
         ])
         wait_for_window(browser)
     finally:
+        private.cleanup()
         server.shutdown()
         server.server_close()
 

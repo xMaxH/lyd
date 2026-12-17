@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-//go:embed reader.py accelerator.py documents.py speech.py english.py setup_assets.py platform_app.py requirements.txt index.html icon.svg style.css ui.js packaging/*.json samples/af_*.wav samples/am_*.wav samples/b*.wav samples/vox.wav samples/talesyntese.wav
+//go:embed reader.py accelerator.py documents.py speech.py english.py setup_assets.py platform_app.py requirements.txt gpu.txt index.html icon.svg style.css ui.js packaging/*.json samples/af_*.wav samples/am_*.wav samples/b*.wav samples/vox.wav samples/talesyntese.wav
 var app embed.FS
 
 type Tool struct{ URL, SHA256 string }
@@ -147,12 +147,12 @@ func start() error {
 				return err
 			}
 		}
-		if err = run(uv, "pip", "install", "--python", py, "--only-binary", ":all:", "-r", "requirements.txt"); err != nil {
+		if err = run(uv, "pip", "install", "--python", py, "--only-binary", ":all:", "--require-hashes", "-r", "requirements.txt"); err != nil {
 			return err
 		}
 		setup := []string{"setup_assets.py"}
 		if gpu {
-			if err = run(uv, "pip", "install", "--python", py, "--target", ".gpu", "--no-deps", "onnxruntime-gpu==1.32.0", "nvidia-cudnn-cu13==9.29.0.40"); err != nil {
+			if err = run(uv, "pip", "install", "--python", py, "--target", ".gpu", "--no-deps", "--only-binary", ":all:", "--require-hashes", "-r", "gpu.txt"); err != nil {
 				return err
 			}
 			setup = append(setup, "--gpu")

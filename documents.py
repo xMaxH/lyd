@@ -5,7 +5,6 @@ import subprocess
 import shutil
 import threading
 
-pdf_lock=threading.Lock()
 from urllib.parse import unquote
 from zipfile import ZipFile
 
@@ -13,10 +12,13 @@ from bs4 import BeautifulSoup
 from defusedxml import ElementTree
 
 
+pdf_lock=threading.Lock()
+
+
 def clean(text):
-    text = re.sub(r'(?<=\w)[-\u00ad]\s*\n\s*(?=[a-zæøå])', '', text)
+    text = re.sub(r'(?<=\w)[-\u00ad][ \t]*\r?\n[ \t]*(?=[a-zæøå])', '', text)
     text = text.replace('\u00ad', '').replace('\x00','')
-    return '\n\n'.join(' '.join(p.split()) for p in re.split(r'\n\s*\n',text) if p.strip())
+    return '\n\n'.join(' '.join(p.split()) for p in re.split(r'\n(?:[ \t\r]*\n)+',text) if p.strip())
 
 
 def run(args, data):
@@ -42,10 +44,15 @@ def ocr(data, page):
 
 def epub(data):
     sections=[]
+    seen=set()
+    total=0
+    remaining=48_000_000
     with ZipFile(io.BytesIO(data)) as z:
-        if sum(i.file_size for i in z.infolist()) > 600_000_000:
+        if len(z.infolist())>10000 or sum(i.file_size for i in z.infolist()) > 600_000_000:
             raise ValueError('This EPUB is too large.')
         def xml(name):
+            if z.getinfo(name).file_size>2_000_000:
+                raise ValueError("EPUB metadata too large.")
             return ElementTree.fromstring(z.read(name))
         package=xml('META-INF/container.xml').find('.//{*}rootfile').get('full-path')
         root=xml(package)
@@ -53,6 +60,13 @@ def epub(data):
         for ref in root.findall('.//{*}spine/{*}itemref'):
             href=paths[ref.get('idref')].split('#')[0]
             path=posixpath.normpath(posixpath.join(posixpath.dirname(package),unquote(href)))
+            if path in seen:
+                continue
+            seen.add(path)
+            size=z.getinfo(path).file_size
+            remaining-=size
+            if size>4_000_000 or remaining<0 or len(seen)>3000:
+                raise ValueError('EPUB exceeds the safe chapter limits.')
             soup=BeautifulSoup(z.read(path),'html.parser',from_encoding='utf-8')
             for item in soup.select('head, script, style, svg, nav, aside[hidden]'):
                 item.decompose()
@@ -61,6 +75,9 @@ def epub(data):
             for item in soup.select('p,h1,h2,h3,h4,h5,h6,li,br,div,tr'):
                 item.insert_after('\n\n')
             body=clean((soup.body or soup).get_text())
+            total+=len(body)
+            if total>12_000_000:
+                raise ValueError('Too much EPUB text.')
             if body:
                 sections.append([label or f'Section {len(sections)+1}',body])
     return sections
@@ -68,23 +85,32 @@ def epub(data):
 
 def read(kind,data):
     if kind=='pdf':
-        if not shutil.which('pdftotext'):
-            import pypdfium2 as pdfium
-            with pdf_lock,pdfium.PdfDocument(data) as pdf:
-                pages=[]
-                for i in range(len(pdf)):
-                    page=pdf[i]
-                    pages.append([f'Page {i+1}',clean(page.get_textpage().get_text_bounded().replace('\r\n','\n'))])
+        import pypdfium2 as pdfium
+        with pdf_lock,pdfium.PdfDocument(data) as pdf:
+            if len(pdf)>5000:
+                raise ValueError('PDF exceeds 5,000 pages.')
+            pages=[]
+            total=0
+            for i in range(len(pdf)):
+                page=pdf[i]
+                try:
+                    text=page.get_textpage()
+                    count=text.count_chars()
+                    total+=count
+                    if count>100_000 or total>12_000_000:
+                        raise ValueError('Too much PDF text.')
+                    body=text.get_text_bounded().replace('\r\n','\n')
+                    if len(body)>200_000:
+                        raise ValueError('Too much text on one page.')
+                    pages.append([f'Page {i+1}',clean(body)])
+                finally:
                     page.close()
-                return pages
-        raw=run(['pdftotext','-enc','UTF-8','-','-'],data).decode()
-        pages=raw.split('\f')
-        if pages and not pages[-1].strip():
-            pages.pop()
-        return [[f'Page {i}',clean(p)] for i,p in enumerate(pages,1)]
+            return pages
     if kind=='epub':
         return epub(data)
     if kind=='txt':
+        if len(data)>12_000_000:
+            raise ValueError('TXT exceeds 12 MB.')
         try:
             body=data.decode('utf-16' if data.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig')
         except UnicodeError:

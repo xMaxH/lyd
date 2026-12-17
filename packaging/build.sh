@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p dist
+export GOTOOLCHAIN=go1.27.5
 export CGO_ENABLED=0 GOARCH=amd64
 GOOS=linux go build -trimpath -ldflags="-s -w" -o dist/Lyd launcher.go
 GOOS=windows go build -trimpath -ldflags="-s -w" -o dist/Lyd-Windows-x64.exe launcher.go
